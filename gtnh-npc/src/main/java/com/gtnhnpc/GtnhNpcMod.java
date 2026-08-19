@@ -33,10 +33,4 @@ public class GtnhNpcMod {
         // The controller's @SubscribeEvent handlers (tick + server starting) bind here.
         event.modEventBus.register(controller);
     }
-
-    @Mod.EventHandler
-    @SubscribeEvent
-    public void onServerStarting() {
-        // Marker so the mod is discoverable; real work happens in NpcController.
-    }
 }

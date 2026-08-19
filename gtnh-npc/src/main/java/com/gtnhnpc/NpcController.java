@@ -95,16 +95,16 @@ public class NpcController {
         req.worldState = WorldStateCollector.collect(player);
 
         httpPool.submit(() -> {
-            final TaskResponse resp;
-            final Exception err;
+            // Box the two results so each is written exactly once and the outer
+            // references are final (the inner scheduled lambda must capture finals).
+            final TaskResponse[] respBox = new TaskResponse[1];
+            final Exception[] errBox = new Exception[1];
             try {
-                resp = bridge.postTask(req);
-                err = null;
+                respBox[0] = bridge.postTask(req);
             } catch (Exception e) {
-                resp = null;
-                err = e;
+                errBox[0] = e;
             }
-            MinecraftServer.getServer().addScheduledTask(() -> onAgentResponse(resp, err));
+            MinecraftServer.getServer().addScheduledTask(() -> onAgentResponse(respBox[0], errBox[0]));
         });
     }
 
