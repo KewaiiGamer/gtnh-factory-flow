@@ -260,7 +260,11 @@ export function solveEquationsCore(
         const port = outPort(edge);
         if (port) {
           outputRows.get(port.key)?.vars.push(flowVar.get(edge.id)!);
-          if (actVar.has(edge.target)) {
+          // Energy is free-disposed, not round-robinned: a generator feeding
+          // several machines lets each draw its own rate and the surplus is
+          // lost, so the equal-fill rows (co-consumers fill at the same rate)
+          // do not apply to it.
+          if (actVar.has(edge.target) && !port.key.startsWith("energy:")) {
             const pull = inPort(edge);
             if (pull && pull.ratePerSecond > 0) {
               let consumers = consumersByPort.get(port.key);
@@ -281,6 +285,17 @@ export function solveEquationsCore(
     }
     for (const rows of [inputRows, outputRows]) {
       for (const [key, port] of rows) {
+        const isEnergy = key.startsWith("energy:");
+        // The grid is not a bus: a BARE energy port is a hint (a machine to
+        // power, a generator to add), not a closed-plan stop - a bare
+        // material port pins its machine to zero, but an unwired energy row
+        // must not. A WIRED energy edge still carries conservation below: the
+        // input stays an equality (a machine draws exactly its rate) and the
+        // output becomes a one-sided bound (a generator makes up to its rate;
+        // the surplus is free, never a clog that paces it to its takers' pull).
+        if (isEnergy && port.vars.length === 0) {
+          continue;
+        }
         if (port.vars.length === 0) {
           pinnedZero.add(id);
         }
@@ -292,9 +307,11 @@ export function solveEquationsCore(
         coefficients.set(actVar.get(id)!, -port.rate * scale);
         // Vent mode: a WIRED output port may shed surplus through its vent.
         // A bare port gets none - an unwired slot still pins its machine,
-        // because that is the unwired story, not a clog.
+        // because that is the unwired story, not a clog. Energy sheds its
+        // surplus for free (the bound below), so it takes no vent.
         if (
           venting &&
+          !isEnergy &&
           rows === outputRows &&
           port.vars.length > 0 &&
           (options?.ventPorts === undefined || options.ventPorts.has(`${id}|${key}`))
@@ -304,7 +321,15 @@ export function solveEquationsCore(
           vents.push({ nodeId: id, key, varIndex, scale });
           coefficients.set(varIndex, scale);
         }
-        equalities.push({ coefficients, rhs: 0 });
+        if (isEnergy && rows === outputRows) {
+          // Surplus grid power is free: the port produces up to its rate and
+          // lets the rest go unconsumed. An equality would force production
+          // to equal the (smaller) draw and pace the generator down to its
+          // takers.
+          upperBounds.push({ coefficients, rhs: 0 });
+        } else {
+          equalities.push({ coefficients, rhs: 0 });
+        }
       }
     }
     for (const consumers of consumersByPort.values()) {

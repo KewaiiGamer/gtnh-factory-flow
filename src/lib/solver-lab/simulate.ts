@@ -156,12 +156,25 @@ export function simulateSteadyState(
     const inputs = new Map<ResourceKey, Hopper>();
     const outputs = new Map<ResourceKey, Hopper>();
     for (const [key, flow] of Object.entries(report.inputs)) {
+      // The grid is not a buffer: the machine's energy draw is a grid
+      // concern, not a per-op input this material simulation starves on - a
+      // board with no generator would otherwise run out after one primed
+      // craft and read dead. Power is modeled by the power report, not here.
+      if (key.startsWith("energy:")) {
+        continue;
+      }
       const perOp = flow.amountPerSecond / opsPerSecond;
       eats.set(key as ResourceKey, perOp);
       // Primed with primeCrafts: the player's kick-start, see the header note.
       inputs.set(key as ResourceKey, { amount: perOp * primeCrafts, capacity: perOp * hopperCrafts });
     }
     for (const [key, flow] of Object.entries(report.outputs)) {
+      // A generator's energy output goes to the grid, not a hopper: without
+      // this it would pile up in the output hopper and clog a machine that
+      // has no taker for it on a materials-only board.
+      if (key.startsWith("energy:")) {
+        continue;
+      }
       const perOp = flow.amountPerSecond / opsPerSecond;
       makes.set(key as ResourceKey, perOp);
       outputs.set(key as ResourceKey, { amount: 0, capacity: perOp * hopperCrafts });
